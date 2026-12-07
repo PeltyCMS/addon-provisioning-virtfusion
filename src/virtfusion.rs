@@ -217,32 +217,39 @@ impl ProvisioningModule for VirtFusion {
         &'a self,
         server: &'a ServerConn,
         svc: &'a ServiceCtx,
-        _token: &'a str,
+        token: &'a str,
     ) -> BoxFuture<'a, ProvisionResult<Option<String>>> {
         Box::pin(async move {
-            let rel = safe_seg(md(svc, "ext_relation_id")?)?;
+            if let Some(u) = pelty_provisioning::sso::template_url(server, svc, token) {
+                return Ok(Some(u));
+            }
+            let base = server.base_url.trim_end_matches('/');
+            let rid = num_id(svc)?;
+            let rel = match md(svc, "ext_relation_id") {
+                Ok(r) => safe_seg(r)?,
+                Err(_) => return Ok(Some(format!("{base}/server/{rid}"))),
+            };
             let r = call(
                 server,
                 Method::POST,
-                &format!(
-                    "/api/v1/users/{rel}/serverAuthenticationTokens/{}",
-                    num_id(svc)?
-                ),
+                &format!("/api/v1/users/{rel}/serverAuthenticationTokens/{rid}"),
                 J,
                 None,
             )
-            .await?;
-            let ep = r
-                .pointer("/data/authentication/endpoint_complete")
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    ProvisionError::Transient("VirtFusion returned no auth endpoint".into())
-                })?;
-            Ok(Some(format!(
-                "{}{}",
-                server.base_url.trim_end_matches('/'),
-                ep
-            )))
+            .await;
+            match r {
+                Ok(v) => {
+                    let ep = v
+                        .pointer("/data/authentication/endpoint_complete")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            ProvisionError::Transient("VirtFusion returned no auth endpoint".into())
+                        })?;
+                    Ok(Some(format!("{base}{ep}")))
+                }
+                Err(_) => Ok(Some(format!("{base}/server/{rid}"))),
+            }
         })
     }
     fn custom<'a>(
