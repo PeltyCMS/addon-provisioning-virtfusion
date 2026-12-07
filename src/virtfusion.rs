@@ -244,9 +244,7 @@ impl ProvisioningModule for VirtFusion {
                         .and_then(Value::as_str)
                         .filter(|s| !s.is_empty())
                         .ok_or_else(|| {
-                            ProvisionError::Transient(
-                                "VirtFusion returned no auth endpoint".into(),
-                            )
+                            ProvisionError::Transient("VirtFusion returned no auth endpoint".into())
                         })?;
                     Ok(Some(format!("{base}{ep}")))
                 }
